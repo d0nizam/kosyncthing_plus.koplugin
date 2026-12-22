@@ -83,9 +83,17 @@ local CALL_BLOCK_TIMEOUT    = 4
 local CALL_TOTAL_TIMEOUT    = 8
 local PROBE_BLOCK_TIMEOUT   = 2
 local PROBE_TOTAL_TIMEOUT   = 3
+-- "Rescan all": errors come back at once (~60 ms on a phone), success only
+-- after the whole scan, so there is no point in waiting longer than this.
+local SCAN_BLOCK_TIMEOUT    = 1
+local SCAN_TOTAL_TIMEOUT    = 2
 -- Guard the recursive conflict scan against symlink cycles.  Real sync trees
 -- are never this deep.
 local SCAN_MAX_DEPTH        = 20
+-- A folder whose last walk visited more entries than this is re-walked only if
+-- Syncthing's sequence for it moved: one db/status call (~50 ms on a phone)
+-- instead of ~60-110 us per entry.  Measured on a phone (issue #15).
+local BIG_FOLDER_ENTRIES    = 1000
 -- findConflicts is called from the menu's text_func on every render; the lfs
 -- walk must not run each time.  The original (st_sync) caches with a TTL +
 -- IgnoreRegistry generation; we mirror the TTL part (the registry is normally
@@ -338,6 +346,20 @@ local function probe(self)
     return r ~= nil, self._last_call_status
 end
 
+-- Ask Syncthing to rescan every folder; true if the scan was started.  POST
+-- db/scan answers only after the scan has finished, so a timeout from an app
+-- that still answers a ping means it is scanning, not that it failed.
+local function rescanAll(self)
+    if androidApiCall(self, "db/scan", "POST", nil, {
+        block_timeout = SCAN_BLOCK_TIMEOUT,
+        total_timeout = SCAN_TOTAL_TIMEOUT,
+    }) then return true end
+    local why = tostring(self._last_call_status)
+    -- LuaSocket says "timeout", LuaSec "wantread" / "wantwrite".
+    if not (why:find("timeout") or why:find("want")) then return false end
+    return (probe(self))
+end
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- §5  lfs-based conflict scanner
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -364,7 +386,7 @@ end
 -- (*.sync-conflict-*).  Skips dot-directories (.stfolder/.stversions/etc.),
 -- skips names matching a companion exclusion (parity with `find ! -name`),
 -- and bounds depth against symlink cycles.
-local function scanForConflicts(self, dir, results, depth)
+local function scanForConflicts(self, dir, results, depth, count)
     depth = depth or 0
     if depth > SCAN_MAX_DEPTH then return end
 
@@ -376,12 +398,13 @@ local function scanForConflicts(self, dir, results, depth)
     if not ok then return end
     for entry in iter, dir_obj do
         if entry ~= "." and entry ~= ".." then
+            if count then count.n = count.n + 1 end
             local path = dir .. "/" .. entry
             local a    = lfs.attributes(path)
             if a then
                 if a.mode == "directory" then
                     if entry:sub(1, 1) ~= "." then
-                        scanForConflicts(self, path, results, depth + 1)
+                        scanForConflicts(self, path, results, depth + 1, count)
                     end
                 elseif a.mode == "file" then
                     if U.isConflictBasename(entry)
@@ -393,6 +416,11 @@ local function scanForConflicts(self, dir, results, depth)
         end
     end
 end
+
+-- Last walk per folder (module-level: survives the plugin being re-created on
+-- every FileManager/Reader switch).  Syncthing advances a folder's sequence for
+-- every change it records (pulled file, conflict copy, scanned edit/deletion).
+local folder_walks = {}
 
 -- Public: list conflict-file paths across all configured folders.
 -- TTL-cached (see CONFLICT_CACHE_TTL): the menu calls this on every render.
@@ -411,7 +439,23 @@ function Android.findConflictsLfs(self)
     local results = {}
     for _, f in ipairs(folders) do
         if type(f.path) == "string" and f.path ~= "" then
-            scanForConflicts(self, f.path, results, 0)
+            local key = f.id or f.path
+            local w   = folder_walks[key]
+            local seq
+            if w and w.n > BIG_FOLDER_ENTRIES and f.id then
+                local st = self:getFolderStatus(f.id)
+                seq = type(st) == "table" and st.sequence or nil
+            end
+            if not (seq and w.seq == seq and w.path == f.path and w.gen == gen) then
+                w = { seq = seq, path = f.path, gen = gen, list = {}, n = 0 }
+                scanForConflicts(self, f.path, w.list, 0, w)
+                folder_walks[key] = w
+            end
+            -- A conflict just resolved or merged is gone from the disk before
+            -- Syncthing notices, so a reused list is checked file by file.
+            for _, p in ipairs(w.list) do
+                if lfs.attributes(p, "mode") then results[#results + 1] = p end
+            end
         end
     end
     self._android_conflicts_cache     = results
@@ -444,6 +488,7 @@ end
 function Android.invalidateConflictsCache(self)
     self._android_conflicts_cache    = nil
     self._android_conflicts_cache_at = 0
+    for k in pairs(folder_walks) do folder_walks[k] = nil end
 end
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -589,6 +634,8 @@ function Android.patchSyncthingObject(self)
     self.apiCall = function(plugin, path, method, body)
         return androidApiCall(plugin, path, method, body)
     end
+
+    self.rescanAll = rescanAll
 
     -- The daemon belongs to the Android app; we can neither start nor stop it.
     self.start = function(plugin, callback, ...)

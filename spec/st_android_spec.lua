@@ -415,3 +415,118 @@ describe("IgnoreRegistry exclusions (scanner wiring)", function()
         os.execute("rm -rf '" .. root .. "'")
     end)
 end)
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Suite 7: big folders are re-walked only when their Syncthing sequence moves
+-- ─────────────────────────────────────────────────────────────────────────────
+describe("findConflictsLfs big-folder reuse", function()
+    local function bigdir()
+        local root = mktemp()
+        os.execute("cd '" .. root .. "' && i=0; while [ $i -le 1000 ]; do : > f$i; i=$((i+1)); done")
+        return root
+    end
+    local function conflict(root, name)
+        local path = root .. "/" .. name .. ".sync-conflict-20260101-010101-ABCDEFG.epub"
+        io.open(path, "w"):close()
+        return path
+    end
+    local function plugin(root, state)
+        return {
+            showNotification = function() end,
+            getFolders       = function() return { { id = "f", path = root } } end,
+            getFolderStatus  = function()
+                state.calls = state.calls + 1
+                if state.fail then return nil end
+                return { sequence = state.seq }
+            end,
+        }
+    end
+    -- One menu render after the 8 s TTL has expired.
+    local function count(pl) pl._android_conflicts_cache = nil; return #A.findConflictsLfs(pl) end
+    local function done(pl, root) A.invalidateConflictsCache(pl); os.execute("rm -rf '" .. root .. "'") end
+
+    it("re-walks a big folder only when its sequence moves", function()
+        local root, state = bigdir(), { seq = 5, calls = 0 }
+        local pl = plugin(root, state)
+        assert.are.equal(0, count(pl))          -- size unknown: walk, no API call
+        assert.are.equal(0, state.calls)
+        assert.are.equal(0, count(pl))          -- big now: sequence read, walk once more
+        conflict(root, "a")
+        assert.are.equal(0, count(pl))          -- same sequence: no walk
+        state.seq = 6
+        assert.are.equal(1, count(pl))          -- sequence moved: walked
+        assert.are.equal(3, state.calls)
+        done(pl, root)
+    end)
+
+    it("drops a resolved conflict before Syncthing has noticed", function()
+        local root, state = bigdir(), { seq = 5, calls = 0 }
+        local pl = plugin(root, state)
+        local path = conflict(root, "a")
+        count(pl); assert.are.equal(1, count(pl))
+        os.remove(path)                         -- resolved / merged; sequence unchanged
+        assert.are.equal(0, count(pl))
+        done(pl, root)
+    end)
+
+    it("walks when the sequence cannot be read", function()
+        local root, state = bigdir(), { seq = 5, calls = 0 }
+        local pl = plugin(root, state)
+        count(pl); count(pl)
+        conflict(root, "a"); state.fail = true
+        assert.are.equal(1, count(pl))
+        done(pl, root)
+    end)
+
+    it("small folders are walked every time, with no API call", function()
+        local root, state = mktemp(), { seq = 1, calls = 0 }
+        local pl = plugin(root, state)
+        assert.are.equal(0, count(pl))
+        conflict(root, "a")
+        assert.are.equal(1, count(pl))
+        assert.are.equal(0, state.calls)
+        done(pl, root)
+    end)
+end)
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Suite 8: rescanAll — db/scan answers only after the scan has finished
+-- ─────────────────────────────────────────────────────────────────────────────
+describe("rescanAll", function()
+    -- scan / ping: { r1, code, body } as returned by the LuaSocket request fn.
+    local function rescan(scan, ping)
+        local seen = {}
+        local p = {
+            _api_scheme = "https", syncthing_port = "8384", api_key = "k",
+            getAPIKey = function(s) return s.api_key end, _addApiError = function() end,
+        }
+        A.patchSyncthingObject(p)
+        p._android_request_fn = function(req)
+            seen[#seen + 1] = req.url:match("/rest/(.*)$")
+            local r = req.url:find("db/scan", 1, true) and scan or ping
+            if r[3] then req.sink(r[3]) end
+            return r[1], r[2], {}, "HTTP/1.1 " .. tostring(r[2])
+        end
+        return p:rescanAll(), seen
+    end
+    local PONG = { 1, 200, '{"ping":"pong"}' }
+
+    it("answered scan → true, no ping", function()
+        local ok, seen = rescan({ 1, 200 }, PONG)
+        assert.is_true(ok); assert.are.equal(1, #seen)
+    end)
+    it("timeout (http and TLS wording) while the app answers → true", function()
+        for _, why in ipairs({ "timeout", "wantread", "wantwrite" }) do
+            assert.is_true((rescan({ nil, why }, PONG)))
+        end
+    end)
+    it("timeout and the app does not answer a ping → false", function()
+        assert.is_false((rescan({ nil, "wantread" }, { nil, "wantread" })))
+    end)
+    it("a real error is a failure even if the app answers a ping", function()
+        for _, r in ipairs({ { 1, 500 }, { 1, 403 }, { nil, "connection refused" } }) do
+            local ok, seen = rescan(r, PONG)
+            assert.is_false(ok); assert.are.equal(1, #seen)
+        end
+    end)
+end)

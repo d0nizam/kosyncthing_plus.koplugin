@@ -607,3 +607,72 @@ describe("getAPIKey", function()
         assert.are.equal("MYKEY123", c.api_key)    -- cached for next call
     end)
 end)
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Suite — scanFolder: POST db/scan answers only after the scan has finished
+-- ─────────────────────────────────────────────────────────────────────────────
+
+describe("scanFolder — long scans", function()
+    before_each(function() Mock.reset() end)
+
+    -- scan: what POST db/scan returns; status: what db/status returns.
+    local function client(scan, status)
+        local calls = {}
+        local c = newClient(freshAPI(makeTcp({})), {
+            apiCall = function(_, path, method)
+                calls[#calls + 1] = (method or "GET") .. " " .. path
+                if path:find("^db/scan") then return scan end
+                return status
+            end,
+        })
+        return c, calls
+    end
+
+    it("scan answered → ok, no status read", function()
+        local c, calls = client(true, nil)
+        assert.is_true(c:scanFolder("books").ok)
+        assert.are.equal(1, #calls)
+    end)
+
+    it("scan unanswered, folder busy → ok", function()
+        for _, state in ipairs({ "starting", "scanning", "scan-waiting", "syncing", "sync-preparing", "cleaning" }) do
+            local c = client(nil, { state = state })
+            assert.is_true(c:scanFolder("books").ok, state)
+        end
+    end)
+
+    it("scan unanswered, folder idle / error / paused ('') → still a failure", function()
+        for _, state in ipairs({ "idle", "error", "" }) do
+            local c = client(nil, { state = state })
+            assert.is_false(c:scanFolder("books").ok, state)
+        end
+    end)
+
+    it("scan and status both unanswered → still a failure", function()
+        local c, calls = client(nil, nil)
+        assert.is_false(c:scanFolder("books").ok)
+        assert.are.equal(2, #calls)
+    end)
+
+    it("an error during the status read restores error recording", function()
+        local c = newClient(freshAPI(makeTcp({})), {
+            apiCall = function(_, path)
+                if path:find("^db/status") then error("socket.tcp failed") end
+                return nil
+            end,
+        })
+        assert.is_false(c:scanFolder("books").ok)
+        assert.is_false(c._suppress_api_errors)
+    end)
+
+    it("the status read adds nothing to the API error ring", function()
+        local c = newClient(freshAPI(makeTcp({})), {
+            apiCall = function(self, path)
+                self:_addApiError({ path = path, status = "no response" })
+                return nil
+            end,
+        })
+        assert.is_false(c:scanFolder("books").ok)
+        assert.are.equal(1, #c:getApiErrors())
+        assert.is_false(c._suppress_api_errors)
+    end)
+end)

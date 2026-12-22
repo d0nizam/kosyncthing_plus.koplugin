@@ -482,7 +482,19 @@ end
 
 function SafeClient.scanFolder(self, folder_id)
     local ep = "db/scan?folder=" .. util.urlEncode(folder_id)
-    return SafeClient.POST(self, ep)
+    local r = SafeClient.POST(self, ep)
+    if r.ok then return r end
+    -- POST db/scan answers only after the scan has finished, so a long scan
+    -- times out here.  If Syncthing reports the folder busy, it is scanning.
+    local quiet = self._suppress_api_errors
+    self._suppress_api_errors = true    -- the error ring keeps only the scan's
+    local ok, st = pcall(SafeClient.getFolderStatus, self, folder_id)
+    self._suppress_api_errors = quiet
+    local state = tostring(ok and st and st.state or "")
+    if state == "starting" or state:find("^scan") or state:find("^sync") or state:find("^clean") then
+        return { ok = true }
+    end
+    return r
 end
 
 function SafeClient.setFolderIgnores(self, folder_id, patterns)
