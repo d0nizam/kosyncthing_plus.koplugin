@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- **Quick Sync no longer fails with "Could not request a folder scan" on large
+  folders** (#13). Syncthing answers `POST /rest/db/scan` only after the scan has
+  finished, and right after start-up it first waits for its own initial scan.
+  When that took longer than the 1.5 s request timeout (a new index or many
+  changed files), Quick Sync and Periodic sync counted every scan as failed and
+  stopped Syncthing mid-scan. When a scan request fails, the plugin now checks
+  the folder state: if Syncthing is busy with the folder, the scan counts as
+  started. "Rescan folder" no longer reports such scans as failed either.
+
 ## [v1.2.6] — 2026-11-13
 
 ### Fixed
