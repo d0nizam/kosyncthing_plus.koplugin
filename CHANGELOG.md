@@ -11,6 +11,15 @@
   stopped Syncthing mid-scan. When a scan request fails, the plugin now checks
   the folder state: if Syncthing is busy with the folder, the scan counts as
   started. "Rescan folder" no longer reports such scans as failed either.
+- **Android: the menu no longer freezes on folders with thousands of files**
+  (#15). The conflict check looked at every file in every folder each time the
+  menu was shown: about 1 s for 10,000 files on a phone. A folder with more than
+  1,000 files is now checked again only after Syncthing has recorded a change in
+  it.
+- **Android: "Rescan all folders" no longer blocks for 4 s and then reports a
+  failure while Syncthing is scanning** (#15). It now waits about 1 s; if the
+  Syncthing app is still responding, the rescan counts as started. Auto-merge
+  after a rescan, which was skipped in this case, now runs.
 
 ## [v1.2.6] — 2026-11-13
 

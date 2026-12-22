@@ -2170,7 +2170,7 @@ local function getAndroidMenu(self)
             if h and h.errors > 0 and h.errors_fixable then
                 -- One-tap fix: a rescan clears the transient ("changed during
                 -- …") errors. Same action as the "Rescan all folders" item.
-                local ok = self:apiCall("db/scan", "POST")
+                local ok = self:rescanAll()
                 self:_cacheInvalidate()
                 UIManager:show(InfoMessage:new{
                     text    = ok and _("Rescan started.") or _("Rescan failed — is the Syncthing app running?"),
@@ -2193,7 +2193,7 @@ local function getAndroidMenu(self)
         help_text      = _("Ask the Syncthing app to rescan every folder now, so recent file changes are detected and synced without waiting."),
         keep_menu_open = true,
         callback = self.safe("Android rescan", function(tmi)
-            local ok = self:apiCall("db/scan", "POST")
+            local ok = self:rescanAll()
             self:_cacheInvalidate()
             UIManager:show(InfoMessage:new{
                 text    = ok and _("Rescan started.") or _("Rescan failed — is the Syncthing app running?"),

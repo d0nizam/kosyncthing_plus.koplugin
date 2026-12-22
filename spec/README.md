@@ -1,6 +1,6 @@
 # Test Suite
 
-446 tests across 15 spec files. No KOReader installation required — all
+454 tests across 15 spec files. No KOReader installation required — all
 platform modules are stubbed by the mock layer.
 
 ## Setup
@@ -102,7 +102,7 @@ Specs: 15, Passed: 15, Failed: 0
 | `st_timer_spec.lua` | Periodic timer cancellation through the public API | 1 |
 | `st_guard_spec.lua` | Named lease idempotency, standby/wakelock balance, exception-path release | 25 |
 | `st_utils_spec.lua` | Path helpers, `isTransientFolderError`, `formatTime`, `getFriendlySize`, settings key catalogue, loopback detection, **`detectArch`** (LuaJIT path, `uname -m` fallback, unknown/failure cases), **`extractBinaryFromArchive`** (selects the root-level executable rather than the `etc/` helper scripts that share its name, size fallback, directory entries ignored, and the open/no-entry/extract-failure/archiver-missing paths) | 74 |
-| `st_android_spec.lua` | `androidApiCall` contract: status codes, JSON decode, error recording, TLS flag propagation; **IgnoreRegistry scanner wiring** (exclusion predicate seam, both `.`/`~` separators) | 25 |
+| `st_android_spec.lua` | `androidApiCall` contract: status codes, JSON decode, error recording, TLS flag propagation; **IgnoreRegistry scanner wiring** (exclusion predicate seam, both `.`/`~` separators), **big-folder reuse by Syncthing sequence**, **`rescanAll`** timeouts | 33 |
 | `st_datadir_spec.lua` | Data-directory selection, stale-setting handling, FAT/FUSE detection | 10 |
 | `st_filesystem_spec.lua` | Safe-delete guard, dangerous-path rejection, conflict-file scanning, archive extraction | 36 |
 | `st_api_spec.lua` | `SafeClient` HTTP layer: GET/PUT/PATCH routing, error capture, cache invalidation, **`scanFolder` on long scans** (busy folder counts as started) | 39 |
@@ -110,7 +110,7 @@ Specs: 15, Passed: 15, Failed: 0
 | `st_api_public_spec.lua` | `IgnoreRegistry` companion API: `register` (single string or list, all-or-nothing validation, de-dup, **replace** semantics, idempotent generation bumps, apostrophe globs), `getAll` returns an independent copy, `unregister`/`isRegistered`, and **`matchesConflictBasename`** (de-mangles a conflict copy to its original and matches registered globs — exact names, `*` globs, both `.`/`~` separators, multi-dot originals, the conflict-copy gate, malformed pre-v2 values); public API 1.1.1 surface | 17 |
 | `st_plugin_update_spec.lua` | Plugin self-updater pure logic: `parseVersion`/`isNewer` (numeric semver, differing component counts), `selectAsset` (release `.zip` asset vs `zipball_url` fallback and the strip-root flag), `stripMarkdown`, `getInstalledPluginVersion`, and a guard that the module hard-codes no `/tmp` path (not writable on Android) | 13 |
 | `st_update_download_spec.lua` | `downloadFile` LuaSocket transport: **no double-close** of the handle on success (`socketutil.file_sink` already closes it), partial-file removal + defensive close when `http.request` raises, non-200 returns false | 3 |
-| **Total** | | **446** |
+| **Total** | | **454** |
 
 ### Note on `st_process_spec` and Busted
 
