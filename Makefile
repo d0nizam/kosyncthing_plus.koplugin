@@ -5,12 +5,12 @@
 # does not need at runtime — docs, dev tooling, tests, VCS metadata, build
 # artifacts and the runtime-downloaded Syncthing binary — is excluded.
 #
-#   make build   -> produce kosyncthing_plus_koplugin.zip in the repo root
+#   make build   -> produce kosyncthing_plus.koplugin.zip in the repo root
 #   make clean   -> remove it
 #
 # Run from the repository root (the .koplugin directory itself).
 
-ZIP_NAME = kosyncthing_plus_koplugin.zip
+ZIP_NAME = kosyncthing_plus.koplugin.zip
 
 .PHONY: build clean
 
