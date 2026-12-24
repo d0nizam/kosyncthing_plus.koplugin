@@ -360,7 +360,7 @@ that offers only the items above.
 ### Install
 
 1. Download the latest **kosyncthing_plus.koplugin.zip** from [Releases](../../releases).
-2. Extract the `kosyncthing_plus.koplugin/` folder into your KOReader plugins directory:
+2. In your KOReader plugins directory, create a folder named `kosyncthing_plus.koplugin` and extract the archive into it:
 
    | Device | Plugins directory |
    |--------|-------------------|

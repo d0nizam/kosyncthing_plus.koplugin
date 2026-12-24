@@ -1,0 +1,59 @@
+name: Release
+
+# Actions -> Release -> Run workflow, with the new version. The changes must already be
+# in CHANGELOG.md under "## [Unreleased]". If a test fails, nothing is changed or published.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: New version, for example v1.2.7
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  release:
+    needs: tests
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set the version
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          new=${VERSION#v}
+          old=$(sed -nE 's/.*version *= *"v?([0-9.]+)".*/\1/p' _meta.lua)
+          [[ $new =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || fail "'$VERSION' is not a version like v1.2.7"
+          [ "$(printf '%s\n' "$old" "$new" | sort -V | tail -n 1)" = "$new" ] || fail "v$new is older than v$old"
+          [ -z "$(git ls-remote --tags origin "refs/tags/v$new")" ] || fail "v$new is already released"
+
+          sed -i "s/^## \[Unreleased\].*/## [v$new] — $(TZ=Europe/Sofia date +%F)/" CHANGELOG.md
+          sed -i "s/release-v[0-9.]*-blue/release-v$new-blue/" README.md
+          sed -Ei "s/(version *= *\"v?)[0-9.]+/\1$new/" _meta.lua
+
+          # The release notes are this version's part of CHANGELOG.md.
+          awk -v head="## [v$new]" '/^## /{on = index($0, head) == 1} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          [ "$(grep -c . "$RUNNER_TEMP/notes.md")" -gt 1 ] || fail "CHANGELOG.md has nothing under ## [Unreleased]"
+          echo "VERSION=v$new" >> "$GITHUB_ENV"
+
+      - run: make build
+
+      - name: Commit the version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --quiet || git commit -am "Release $VERSION"
+          git push origin HEAD:main
+
+      - name: Publish the release
+        run: |
+          gh release create "$VERSION" kosyncthing_plus.koplugin.zip --target "$(git rev-parse HEAD)" \
+            --title "KOSyncthing+ $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
