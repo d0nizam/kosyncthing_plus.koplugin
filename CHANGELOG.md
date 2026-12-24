@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [v1.2.7] — 2026-12-24
 
 ### Fixed
 - **Quick Sync no longer fails with "Could not request a folder scan" on large
